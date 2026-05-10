@@ -1,5 +1,7 @@
 # MinerU Viewer Plus
 
+[English](README.md) | [中文](README_CN.md)
+
 Enhanced interactive viewer and Gradio frontend for [MinerU](https://github.com/opendatalab/MinerU) — a powerful PDF/document parsing tool.
 
 ![arch](https://img.shields.io/badge/python-3.10+-blue) ![license](https://img.shields.io/badge/license-Apache%202.0-green)

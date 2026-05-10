@@ -1,5 +1,7 @@
 # MinerU Viewer Plus
 
+[English](README.md) | [中文](README_CN.md)
+
 [MinerU](https://github.com/opendatalab/MinerU) 的增强版交互式查看器与 Gradio 前端。
 
 ![arch](https://img.shields.io/badge/python-3.10+-blue) ![license](https://img.shields.io/badge/license-Apache%202.0-green)
