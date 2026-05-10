@@ -1,0 +1,19 @@
+# MinerU Viewer Plus — Dependencies
+# Install: pip install -r requirements.txt
+
+# ── Viewer API server ──
+fastapi>=0.100.0
+uvicorn>=0.23.0
+pydantic>=2.0.0
+deep-translator>=1.11.0
+
+# ── MinerU (core parsing engine) ──
+# Install via official guide: https://github.com/opendatalab/MinerU
+# Recommended: pip install magic-pdf
+mineru>=3.0.0
+
+# ── MinerU Gradio app ──
+gradio>=5.0.0
+click>=8.0.0
+httpx>=0.24.0
+loguru>=0.7.0

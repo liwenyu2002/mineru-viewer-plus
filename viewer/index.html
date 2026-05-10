@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MinerU Interactive Viewer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs" type="module"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+.toolbar { display: flex; gap: 12px; padding: 10px 16px; background: #16213e; align-items: center; border-bottom: 1px solid #0f3460; flex-shrink: 0; }
+.toolbar input { flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid #0f3460; background: #1a1a2e; color: #e0e0e0; font-size: 14px; }
+.toolbar button { padding: 8px 16px; border-radius: 6px; border: none; background: #0f3460; color: #e0e0e0; cursor: pointer; font-size: 14px; white-space: nowrap; }
+.toolbar button:hover { background: #1a5276; }
+.toolbar button.primary { background: #1a8a5c; }
+
+#main-container { display: flex; flex: 1; min-height: 0; }
+#pdf-panel { flex: 1; overflow: auto; background: #2a2a3e; min-height: 0; min-width: 0; }
+
+#md-panel { flex: 1; overflow: auto; background: #1e1e2e; border-left: 1px solid #0f3460; min-height: 0; min-width: 0; padding: 20px 28px; }
+#md-panel h1 { font-size: 1.5em; margin: 0.6em 0 0.3em; color: #e0e0e0; }
+#md-panel h2 { font-size: 1.3em; margin: 0.5em 0 0.25em; color: #d0d0d0; }
+#md-panel h3 { font-size: 1.1em; margin: 0.4em 0 0.2em; color: #c0c0c0; }
+#md-panel p { margin: 0.4em 0; line-height: 1.6; color: #c0c0c0; }
+#md-panel table { border-collapse: collapse; margin: 0.5em 0; width: 100%; }
+#md-panel th, #md-panel td { border: 1px solid #3a3a5e; padding: 4px 8px; text-align: left; }
+#md-panel th { background: #2a2a4e; }
+#md-panel img { max-width: 100%; display: block; margin: 0.8em auto; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+#md-panel code { background: #2a2a4e; padding: 1px 4px; border-radius: 3px; }
+#md-panel pre { background: #16162a; padding: 12px; border-radius: 6px; overflow-x: auto; }
+#md-panel pre code { background: none; padding: 0; }
+#md-panel .katex { color: #e0e0e0; }
+#md-panel .katex-display { margin: 0.6em 0; }
+
+.page-wrapper { display: flex; justify-content: center; margin-bottom: 4px; }
+.page-inner { position: relative; line-height: 0; }
+.page-inner canvas { display: block; }
+.page-inner canvas.page-overlay { position: absolute; top: 0; left: 0; }
+.page-inner canvas.page-overlay.boxes-visible { pointer-events: auto; }
+
+.litflow-hl { background: rgba(13,83,222,0.25); outline: 2px solid #0d53de; outline-offset: 1px; border-radius: 3px; }
+
+#type-tag { position: fixed; pointer-events: none; font-size: 11px; padding: 1px 6px; border-radius: 3px; color: #fff; white-space: nowrap; display: none; z-index: 1000; }
+#type-tag.visible { display: block; }
+
+.info { padding: 8px 12px; font-size: 12px; color: #888; }
+.loading { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 18px; color: #666; }
+
+.tran-result { display: none; margin: 2px 0 8px 12px; padding: 6px 12px; border-left: 3px solid #1a8a5c; background: rgba(26,138,92,0.08); color: #b0d0b0; font-size: 0.92em; line-height: 1.6; border-radius: 0 4px 4px 0; }
+.tran-result.visible { display: block; }
+#md-panel.trans-full .tran-result { display: none; }
+#md-panel.trans-full [data-tran] { /* full-text mode: original hidden, translation shown */ }
+
+.toolbar button.active { background: #1a8a5c; box-shadow: 0 0 6px rgba(26,138,92,0.5); }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <input id="url-input" placeholder="Paste MinerU output directory path..." />
+  <button class="primary" id="load-btn">Load</button>
+  <button id="tran-toggle" title="Switch between hover-translate and full-translate">翻译加载中...</button>
+  <span class="info" id="status-info">Enter a mineru output directory path</span>
+</div>
+
+<div id="main-container">
+  <div id="pdf-panel">
+    <div id="loading-msg" class="loading">Enter path and click Load to start</div>
+  </div>
+  <div id="md-panel">
+    <div class="loading" id="md-loading">Markdown will render here</div>
+  </div>
+</div>
+
+<div id="type-tag"></div>
+
+<script type="module">
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
+
+const API_BASE = '';
+const SCALE = 1.5;
+let mdContainer, mdNodes = [];
+
+const TYPE_COLORS = {
+  text:          { fill: 'rgba(13,83,222,0.15)', stroke: '#0d53de' },
+  title:         { fill: 'rgba(13,83,222,0.18)', stroke: '#0d53de' },
+  image:         { fill: 'rgba(89,92,220,0.15)', stroke: '#595cdc' },
+  image_caption: { fill: 'rgba(89,92,220,0.10)', stroke: '#595cdc' },
+  table:         { fill: 'rgba(89,92,220,0.15)', stroke: '#595cdc' },
+  header:        { fill: 'rgba(164,164,164,0.12)', stroke: '#a4a4a4' },
+  footer:        { fill: 'rgba(164,164,164,0.12)', stroke: '#a4a4a4' },
+  page_footnote: { fill: 'rgba(164,164,164,0.12)', stroke: '#a4a4a4' },
+  page_number:   { fill: 'rgba(164,164,164,0.10)', stroke: '#a4a4a4' },
+  _default:      { fill: 'rgba(26,138,92,0.20)', stroke: '#1a8a5c' },
+};
+const TYPE_LABELS = {
+  text: '文本', title: '标题', image: '图片', image_caption: '图片说明',
+  table: '表格', header: '页眉', footer: '页脚',
+  page_footnote: '脚注', page_number: '页码',
+};
+function getBlockStyle(b) { const t = (b.type || '').toLowerCase(); return TYPE_COLORS[t] || TYPE_COLORS._default; }
+function getTypeLabel(b) { const t = (b.type || '').toLowerCase(); return TYPE_LABELS[t] || t || '块'; }
+function getBlockText(block) {
+  if (!block || !block.content) return '';
+  if (typeof block.content === 'string') return block.content;
+  for (const key of ['paragraph_content', 'title_content', 'list_content']) {
+    const arr = block.content[key];
+    if (Array.isArray(arr)) return arr.map(c => c.content || '').join(' ');
+  }
+  if (block.content.list_items) {
+    return block.content.list_items.map(li =>
+      (li.item_content || []).map(c => c.content || '').join(' ')
+    ).join(' ');
+  }
+  return '';
+}
+
+// ── Markdown + LaTeX ──
+// Custom marked.js extension to render LaTeX math during parsing.
+// Supports both $...$ / $$...$$ and \(...\) / \[...\] delimiters.
+(() => {
+  function unescapeFormula(f) {
+    return f.replace(/\\\\/g, '\\');
+  }
+  function renderDisplay(formula) {
+    try { return katex.renderToString(unescapeFormula(formula), { throwOnError: false, displayMode: true }); }
+    catch (e) { return `<pre>${e.message}</pre>`; }
+  }
+  function renderInline(formula) {
+    try { return katex.renderToString(unescapeFormula(formula), { throwOnError: false, displayMode: false }); }
+    catch (e) { return `<code>${e.message}</code>`; }
+  }
+
+  const latexExt = {
+    extensions: [
+      // Block \[...\] display math (before $$ to avoid start conflict)
+      {
+        name: 'latexDisplayBracket',
+        level: 'block',
+        start(src) { return src.indexOf('\\['); },
+        tokenizer(src) {
+          const m = src.match(/^\\\\\[\n?([\s\S]*?)\\\\]/);
+          if (!m) return undefined;
+          return { type: 'latexDisplayBracket', raw: m[0], formula: m[1].trim() };
+        },
+        renderer(token) { return renderDisplay(token.formula); }
+      },
+      // Block $$...$$ display math
+      {
+        name: 'latexDisplay',
+        level: 'block',
+        start(src) { return src.indexOf('$$'); },
+        tokenizer(src) {
+          const m = src.match(/^\$\$\n?([\s\S]*?)\$\$/);
+          if (!m) return undefined;
+          return { type: 'latexDisplay', raw: m[0], formula: m[1].trim() };
+        },
+        renderer(token) { return renderDisplay(token.formula); }
+      },
+      // Inline \(...\) (before $ to avoid start conflict)
+      {
+        name: 'latexInlineParen',
+        level: 'inline',
+        start(src) { return src.indexOf('\\('); },
+        tokenizer(src) {
+          const m = src.match(/^\\\\\(([\s\S]*?)\\\\\)/);
+          if (!m) return undefined;
+          return { type: 'latexInlineParen', raw: m[0], formula: m[1].trim() };
+        },
+        renderer(token) { return renderInline(token.formula); }
+      },
+      // Inline $...$
+      {
+        name: 'latexInline',
+        level: 'inline',
+        start(src) { return src.indexOf('$'); },
+        tokenizer(src) {
+          const m = src.match(/^\$([^$\n]+?)\$/);
+          if (!m) return undefined;
+          return { type: 'latexInline', raw: m[0], formula: m[1].trim() };
+        },
+        renderer(token) { return renderInline(token.formula); }
+      }
+    ]
+  };
+  marked.use(latexExt);
+})();
+
+// ── Translation ──
+let tranMap = new Map();       // original → translated
+let tranMode = 'hover';        // 'hover' | 'full'
+let tranVisibleIdx = -1;
+
+function collectTextBlocks(container) {
+  // Collect translatable block elements (p, h1-h6, li)
+  const blocks = [];
+  const els = container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li');
+  for (const el of els) {
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (text.length > 10) blocks.push({ el, text });
+  }
+  return blocks;
+}
+
+async function prefetchTranslations() {
+  const btn = document.getElementById('tran-toggle');
+  try {
+    const blocks = collectTextBlocks(mdContainer);
+    if (!blocks.length) { btn.textContent = '无翻译内容'; return; }
+
+    // Deduplicate texts preserving order
+    const textToIdx = new Map();
+    const texts = [];
+    const idxs = [];        // block index → unique text index
+    const textToBlocks = new Map(); // unique text index → [block indices]
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      let ti = textToIdx.get(b.text);
+      if (ti === undefined) {
+        ti = texts.length;
+        textToIdx.set(b.text, ti);
+        texts.push(b.text);
+        textToBlocks.set(ti, []);
+      }
+      idxs.push(ti);
+      textToBlocks.get(ti).push(i);
+    }
+    console.log(`tran: ${texts.length} unique texts, ${blocks.length} blocks`);
+
+    // Pre-create empty translation divs for ALL blocks (so they exist immediately)
+    for (let i = 0; i < blocks.length; i++) {
+      const div = document.createElement('div');
+      div.className = 'tran-result';
+      div.textContent = '';
+      blocks[i].el.insertAdjacentElement('afterend', div);
+      blocks[i].el._tranDiv = div;
+
+      const idx = i;
+      blocks[i].el.addEventListener('mouseenter', () => {
+        if (tranMode !== 'hover') return;
+        if (tranVisibleIdx >= 0 && tranVisibleIdx < blocks.length) {
+          const p = blocks[tranVisibleIdx];
+          if (p && p.el._tranDiv) p.el._tranDiv.classList.remove('visible');
+        }
+        // Only show if translation is ready
+        if (blocks[idx].el._tranText) {
+          div.classList.add('visible');
+          tranVisibleIdx = idx;
+        }
+      });
+    }
+    mdContainer.querySelectorAll('.tran-result').forEach(d => {
+      d.addEventListener('mouseenter', () => d.classList.add('visible'));
+      d.addEventListener('mouseleave', () => d.classList.remove('visible'));
+    });
+
+    // Fetch translations in chunks, update incrementally
+    const CHUNK = 10;
+    let done = 0;
+
+    for (let start = 0; start < texts.length; start += CHUNK) {
+      const chunk = texts.slice(start, Math.min(start + CHUNK, texts.length));
+      btn.textContent = `翻译中 ${done}/${texts.length}`;
+
+      const resp = await fetch(`${API_BASE}/api/translate-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts: chunk }),
+      });
+      if (!resp.ok) { done += chunk.length; continue; }
+      const data = await resp.json();
+      const translations = data.translations || [];
+
+      // Update all blocks whose text just got translated
+      for (let j = 0; j < chunk.length; j++) {
+        const ti = start + j;
+        const tran = translations[j];
+        if (!tran || tran === chunk[j]) continue;
+        tranMap.set(chunk[j], tran);
+
+        const bis = textToBlocks.get(ti) || [];
+        for (const bi of bis) {
+          blocks[bi].el._tranText = tran;
+          blocks[bi].el.setAttribute('data-tran', '1');
+          if (blocks[bi].el._tranDiv) {
+            blocks[bi].el._tranDiv.textContent = tran;
+          }
+        }
+      }
+      done += chunk.length;
+    }
+
+    btn.textContent = '悬停翻译';
+    btn.classList.remove('active');
+    console.log('tran: ready');
+  } catch (e) {
+    console.error('tran: error', e);
+    btn.textContent = '翻译不可用';
+    btn.style.opacity = '0.5';
+  }
+}
+
+function applyFullTranslation() {
+  if (!mdContainer) return;
+  const els = mdContainer.querySelectorAll('[data-tran]');
+  for (const el of els) {
+    if (el._origText === undefined) el._origText = el.innerHTML;
+    el.innerHTML = el._tranText || el._origText || el.innerHTML;
+    if (el._tranDiv) el._tranDiv.style.display = 'none';
+  }
+  mdContainer.classList.add('trans-full');
+}
+
+function revertToHover() {
+  if (!mdContainer) return;
+  const els = mdContainer.querySelectorAll('[data-tran]');
+  for (const el of els) {
+    if (el._origText !== undefined) el.innerHTML = el._origText;
+    if (el._tranDiv) el._tranDiv.style.display = '';
+  }
+  mdContainer.classList.remove('trans-full');
+}
+
+function toggleTranslation() {
+  const btn = document.getElementById('tran-toggle');
+  if (tranMode === 'hover') {
+    tranMode = 'full';
+    btn.textContent = '全文翻译';
+    btn.classList.add('active');
+    // Hide all hover results
+    mdContainer.querySelectorAll('.tran-result.visible').forEach(d => d.classList.remove('visible'));
+    applyFullTranslation();
+  } else {
+    tranMode = 'hover';
+    btn.textContent = '悬停翻译';
+    btn.classList.remove('active');
+    revertToHover();
+  }
+}
+
+async function renderMarkdown(mdContent) {
+  mdContainer = document.getElementById('md-panel');
+  tranMap.clear();
+  tranMode = 'hover';
+  tranVisibleIdx = -1;
+  const tranBtn = document.getElementById('tran-toggle');
+  tranBtn.textContent = '翻译加载中...';
+  tranBtn.classList.remove('active');
+  tranBtn.style.opacity = '';
+  mdContainer.classList.remove('trans-full');
+
+  mdContainer.innerHTML = marked.parse(mdContent || '*No markdown content*');
+  rebuildMdNodes();
+
+  // Prefetch translations for hover mode
+  prefetchTranslations();
+}
+
+function rebuildMdNodes() {
+  mdNodes = [];
+  if (!mdContainer) return;
+  const walker = document.createTreeWalker(mdContainer, NodeFilter.SHOW_TEXT, null, false);
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest('script,style,code,pre,.tran-result,.katex'))
+      mdNodes.push(walker.currentNode);
+  }
+}
+
+function clearMdHighlight() {
+  if (!mdContainer) return;
+  mdContainer.querySelectorAll('.litflow-hl').forEach(el => el.outerHTML = el.innerHTML);
+  rebuildMdNodes();
+}
+
+function highlightMdText(textNorm) {
+  if (!mdContainer || !textNorm) return;
+  clearMdHighlight();
+
+  let buf = '';
+  for (const n of mdNodes) buf += n.textContent.replace(/\s+/g, ' ');
+
+  let idx = buf.indexOf(textNorm);
+  if (idx < 0) idx = buf.indexOf(textNorm.substring(0, 40));
+  if (idx < 0) return null;
+
+  let pos = 0, firstParent = null;
+  for (const node of mdNodes) {
+    const nLen = node.textContent.replace(/\s+/g, ' ').length;
+    if (pos + nLen > idx && pos < idx + textNorm.length) {
+      const parent = node.parentElement;
+      if (!firstParent) firstParent = parent;
+      const span = document.createElement('span');
+      span.className = 'litflow-hl';
+      parent.insertBefore(span, node);
+      span.appendChild(node);
+    }
+    pos += nLen;
+  }
+  return firstParent;
+}
+
+function scrollMdTo(block) {
+  const textNorm = getBlockText(block).replace(/\s+/g, ' ').trim().substring(0, 120);
+  const el = highlightMdText(textNorm);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ── Type tag ──
+
+function showTag(cx, cy, block) {
+  const t = document.getElementById('type-tag');
+  t.textContent = getTypeLabel(block);
+  t.className = 'visible';
+  t.style.background = getBlockStyle(block).stroke;
+  t.style.left = (cx + 14) + 'px';
+  t.style.top = (cy - 24) + 'px';
+}
+function hideTag() { document.getElementById('type-tag').className = ''; }
+
+// ── Load ──
+
+function rewriteImagePaths(md, imageBase) {
+  if (!md || !imageBase) return md;
+  // Match both "./images/xxx" and "images/xxx" forms
+  return md.replace(/!\[([^\]]*)\]\((\.\/)?(images\/[^)]+)\)/g, (m, alt, _dot, imgPath) =>
+    `![${alt}](${imageBase}${encodeURIComponent(imgPath.slice(7))})`
+  );
+}
+
+async function loadViewer(outputDir) {
+  const st = document.getElementById('status-info');
+  st.textContent = 'Loading...';
+  document.getElementById('loading-msg').textContent = 'Fetching data...';
+
+  const resp = await fetch(`${API_BASE}/api/mineru-viewer-data?output_dir=${encodeURIComponent(outputDir)}`);
+  if (!resp.ok) { st.textContent = `Error: ${resp.status}`; return; }
+  const data = await resp.json();
+
+  const mdWithImages = rewriteImagePaths(data.md_content || '', data.image_base || '');
+  renderMarkdown(mdWithImages);
+
+  const pdfUrl = data.pdf_url || `${API_BASE}/api/mineru-file?output_dir=${encodeURIComponent(outputDir)}&file=${data.pdf_name || 'unknown_origin.pdf'}`;
+  await renderPdf(pdfUrl, data.content_list);
+
+  st.textContent = `${data.content_list.length} pages`;
+  document.getElementById('loading-msg').style.display = 'none';
+}
+
+// ── PDF rendering with canvas overlay ──
+// content_list_v2 bboxes are normalized: x=int(orig_x*1000/pageW), y=int(orig_y*1000/pageH)
+
+async function renderPdf(pdfUrl, contentList) {
+  const panel = document.getElementById('pdf-panel');
+  panel.querySelectorAll('.page-wrapper').forEach(w => w.remove());
+  document.getElementById('loading-msg').textContent = 'Rendering PDF...';
+
+  const pdf = await pdfjsLib.getDocument(pdfUrl).promise;
+
+  for (let pn = 1; pn <= pdf.numPages; pn++) {
+    const page = await pdf.getPage(pn);
+    const vp = page.getViewport({ scale: SCALE });
+    const cw = Math.round(vp.width);
+    const ch = Math.round(vp.height);
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'page-wrapper';
+
+    const inner = document.createElement('div');
+    inner.className = 'page-inner';
+    wrapper.appendChild(inner);
+
+    // Page canvas
+    const canvas = document.createElement('canvas');
+    canvas.className = 'page-canvas';
+    canvas.width = cw;
+    canvas.height = ch;
+    inner.appendChild(canvas);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+
+    // Overlay canvas — same position and size as page canvas
+    const overlay = document.createElement('canvas');
+    overlay.className = 'page-overlay boxes-visible';
+    overlay.width = cw;
+    overlay.height = ch;
+    inner.appendChild(overlay);
+
+    const raw = contentList[pn - 1] || [];
+    const blocks = []; // per-page block array with pixel coords
+
+    for (let bi = 0; bi < raw.length; bi++) {
+      const block = raw[bi];
+      if (!block.bbox || block.bbox.length < 4) continue;
+      const [nx0, ny0, nx1, ny1] = block.bbox;
+      // normalized [0,1000] → pixel coords
+      const px = nx0 * cw / 1000;
+      const py = ny0 * ch / 1000;
+      const pw = (nx1 - nx0) * cw / 1000;
+      const ph = (ny1 - ny0) * ch / 1000;
+      blocks.push({ ...block, px, py, pw, ph, idx: bi });
+    }
+
+    redrawOverlay(overlay, blocks, null);
+
+    // Mouse handlers on overlay
+    overlay.addEventListener('mousemove', e => {
+      const r = overlay.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      let hov = null;
+      for (const b of blocks) {
+        if (mx >= b.px && mx <= b.px + b.pw && my >= b.py && my <= b.py + b.ph) { hov = b; break; }
+      }
+      redrawOverlay(overlay, blocks, hov);
+      if (hov) {
+        showTag(e.clientX, e.clientY, hov);
+        const textNorm = getBlockText(hov).replace(/\s+/g, ' ').trim().substring(0, 120);
+        highlightMdText(textNorm);
+      } else {
+        hideTag();
+        clearMdHighlight();
+      }
+    });
+    overlay.addEventListener('mouseleave', () => {
+      redrawOverlay(overlay, blocks, null);
+      hideTag();
+      clearMdHighlight();
+    });
+    overlay.addEventListener('click', e => {
+      const r = overlay.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      for (const b of blocks) {
+        if (mx >= b.px && mx <= b.px + b.pw && my >= b.py && my <= b.py + b.ph) {
+          scrollMdTo(b);
+          break;
+        }
+      }
+    });
+
+    panel.appendChild(wrapper);
+  }
+
+  document.getElementById('loading-msg').textContent = '';
+}
+
+function redrawOverlay(overlay, blocks, hov) {
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  for (const b of blocks) {
+    const s = getBlockStyle(b);
+    const isHov = b === hov;
+    ctx.fillStyle = isHov ? s.fill.replace(/[\d.]+\)$/, '0.35)') : s.fill;
+    ctx.fillRect(b.px, b.py, b.pw, b.ph);
+    ctx.strokeStyle = s.stroke;
+    ctx.lineWidth = isHov ? 2 : 1;
+    ctx.strokeRect(b.px, b.py, b.pw, b.ph);
+  }
+}
+
+// ── Init ──
+
+document.getElementById('load-btn').addEventListener('click', () => {
+  const v = document.getElementById('url-input').value.trim();
+  if (v) loadViewer(v);
+});
+document.getElementById('url-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) loadViewer(v); }
+});
+document.getElementById('tran-toggle').addEventListener('click', toggleTranslation);
+
+const p = new URLSearchParams(window.location.search);
+const od = p.get('output_dir');
+if (od) {
+  document.querySelector('.toolbar').style.display = 'none';
+  // Keep translation toggle visible in embedded mode
+  const tb = document.getElementById('tran-toggle');
+  tb.style.position = 'fixed';
+  tb.style.top = '8px';
+  tb.style.right = '16px';
+  tb.style.zIndex = '100';
+  document.body.appendChild(tb);
+  loadViewer(od);
+} else {
+  document.getElementById('status-info').textContent = 'Enter a MinerU output directory path and click Load';
+  document.getElementById('loading-msg').textContent = 'Upload a PDF in the Gradio app, or enter a local MinerU output directory path above.';
+}
+</script>
+</body>
+</html>
