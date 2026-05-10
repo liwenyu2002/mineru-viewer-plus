@@ -77,7 +77,7 @@ pip install mineru
 ### 2. Clone and install deps
 
 ```bash
-git clone https://github.com/your-org/mineru-viewer-plus.git
+git clone https://github.com/liwenyu2002/mineru-viewer-plus.git
 cd mineru-viewer-plus
 pip install -r requirements.txt
 ```
